@@ -10,7 +10,7 @@ function gsNum(v, dash){ return (v==null||!isFinite(v)) ? (dash||'—') : String
 function gsBandCls(v){ var b=bandOf(v); return !b?'na':({'Giỏi':'a','Khá':'b','Đạt':'c','Chưa đạt':'d'})[b.label]; }
 function gsPill(v){ var b=bandOf(v); return b?'<span class="gs-pill '+gsBandCls(v)+'">'+b.label+'</span>':''; }
 function gsInitials(name){ var p=String(name||'').trim().split(/\s+/); return (p[p.length-1]||'?').charAt(0).toUpperCase(); }
-function gsLabName(course, lab){ var m=getLabModule(course,lab), l=labsForCourse(course).find(function(x){return String(x.no)===String(lab);}); return m?m.title:(l?l.title:'Bài '+lab); }
+function gsLabName(course, lab){ var m=getLabModule(course,lab), l=labsForCourse(course).find(function(x){return String(x.no)===String(lab);}); return m?m.title:(l?labTitleClean(l.title):labTag(course,lab)); }
 function gsSessShort(s){ return (s.kind==='tn'?'TN':s.kind==='bc'?'BC':kindLabel(s.kind))+' '+(typeof sdVN==='function'?sdVN(s.date):s.date); }
 
 /* Nhóm sinh viên vào đúng bài của một buổi: buổi TN theo phân công bài, buổi BC
@@ -70,7 +70,7 @@ function gsReportTable(list, showGroup){
     var open=sub?'openGradeView(\''+r.groupId+'\',\''+r.course+'\','+r.lab+')':'showSubDetail(\''+r.groupId+'\',\''+r.course+'\','+r.lab+')';
     h+='<tr class="clickable" onclick="'+open+'">';
     if(showGroup) h+='<td><b>'+esc(g.name)+'</b><div class="tiny muted">'+esc(c?c.name:'')+'</div></td>';
-    h+='<td><span class="gs-labno">'+r.lab+'</span>'+esc(gsLabName(r.course,r.lab))+'</td>';
+    h+='<td><span class="gs-labno">'+labCode(r.course,r.lab)+'</span>'+esc(gsLabName(r.course,r.lab))+'</td>';
     h+='<td>'+(sub?gsStatusCell(r):'<span class="status '+((typeof reportPhase==='function')?reportPhase(r,g):r.status)+'">'+statusLabel((typeof reportPhase==='function')?reportPhase(r,g):r.status)+'</span>')+'</td>';
     h+=cell(sub?numOrNull(r.scPrep):null)+cell(sub?numOrNull(r.scSkills):null)+cell(sub?numOrNull(r.scResults):null);
     h+='<td class="c">'+(sub&&sc!=null?'<b class="gs-score '+gsBandCls(sc)+'">'+gsNum(sc)+'</b>':'<span class="muted">—</span>')+'</td>';
@@ -137,7 +137,7 @@ function subLevelGroups(){
       +(td?'<span class="gs-badge">'+td+' cần chấm</span>':'')+'</div><div class="gs-labdots">';
     reps.forEach(function(r){
       var k=!isInGrading(r.status)?'na':r.status==='returned'?'ret':reportFullyGraded(r)?gsBandCls(reportRubricScore(r)):'todo';
-      h+='<span class="'+k+'" title="Bài '+r.lab+'"><em>'+r.lab+'</em>'+(reportFullyGraded(r)?gsNum(reportRubricScore(r)):k==='todo'?'chờ':k==='ret'?'sửa':'—')+'</span>';
+      h+='<span class="'+k+'" title="'+labTag(r.course,r.lab)+'"><em>'+labCode(r.course,r.lab)+'</em>'+(reportFullyGraded(r)?gsNum(reportRubricScore(r)):k==='todo'?'chờ':k==='ret'?'sửa':'—')+'</span>';
     });
     h+='</div></button>';
   });
@@ -173,9 +173,9 @@ function renderGradeView(gid,course,lab,mod){
   var h='<div class="gs-gv">';
   h+='<div class="backbar"><button class="back-btn" onclick="goAdmin(\'submissions\')">‹ Quay lại</button><div class="crumbs"><a onclick="S.subList=null;S.subCourse=null;S.subClass=null;S.subGroup=null;goAdmin(\'submissions\')">Bài nộp</a> › '
     +'<a onclick="S.subList=null;S.subCourse=\''+course+'\';S.subClass=\''+esc(g.classId)+'\';S.subGroup=null;goAdmin(\'submissions\')">'+esc(cls?cls.name:'')+'</a> › '
-    +'<a onclick="S.subList=null;S.subCourse=\''+course+'\';S.subClass=\''+esc(g.classId)+'\';S.subGroup=\''+esc(gid)+'\';goAdmin(\'submissions\')">'+esc(g.name)+'</a> › Bài '+lab+'</div></div>';
+    +'<a onclick="S.subList=null;S.subCourse=\''+course+'\';S.subClass=\''+esc(g.classId)+'\';S.subGroup=\''+esc(gid)+'\';goAdmin(\'submissions\')">'+esc(g.name)+'</a> › '+labTag(course,lab)+'</div></div>';
   h+='<header class="gs-head"><div class="gs-head-l">';
-  h+='<div class="gs-eyebrow">'+course+' · Bài '+lab+'</div>';
+  h+='<div class="gs-eyebrow">'+course+' · '+labTag(course,lab)+'</div>';
   h+='<h2>'+esc(gsLabName(course,lab))+'</h2>';
   h+='<div class="gs-meta"><span>'+ic('users')+esc(g.name)+'</span><span>'+esc(cls?cls.name:'')+'</span>'
     +'<span>Nộp '+fmtDT(r.resubmittedAt||r.submittedAt)+'</span>'
@@ -302,23 +302,11 @@ function saveGradeInline(goNext){
   if(!r.data.html) r.data.html={};
   r.data.html['info-gvnote']=esc(note).replace(/\n/g,'<br>');
   var st=document.getElementById('gSaveState'); if(st) st.textContent='Đang lưu…';
-  document.querySelectorAll('.gs-act button').forEach(function(b){ b.disabled=true; });
-  var tId=showToast('Đang lưu điểm…','loading');
-  gasPost('saveGrade',{groupId:c.gid, course:c.course, lab:c.lab, grade:sc,
-                       scPrep:v.prep, scSkills:v.skills, scResults:v.results, dataJSON:JSON.stringify(r.data)})
-    .then(function(res){
-      document.querySelectorAll('.gs-act button').forEach(function(b){ b.disabled=false; });
-      if(!res||!res.ok){ if(st) st.textContent='Lưu thất bại — thử lại'; updateToast(tId,'Lưu điểm thất bại — thử lại.','error'); return; }
-      r.grade=sc; r.scPrep=v.prep; r.scSkills=v.skills; r.scResults=v.results; r.status='graded';
-      updateToast(tId,'Đã lưu điểm '+gsNum(sc)+'.','success');
-      if(S.gradeCtx!==c) return;   /* đã rời màn hình chấm trong lúc lưu */
-      if(goNext) gsQueueGo(1); else goAdmin('submissions');
-    })
-    .catch(function(err){
-      document.querySelectorAll('.gs-act button').forEach(function(b){ b.disabled=false; });
-      if(st) st.textContent='Không kết nối được máy chủ';
-      updateToast(tId,'Không kết nối được máy chủ.','error'); console.error(err);
-    });
+  /* v29: lưu qua hàng đợi đồng bộ — áp điểm ngay, chuyển bài tiếp theo không phải chờ máy chủ */
+  obPush('saveGrade',{groupId:c.gid, course:c.course, lab:c.lab, grade:sc,
+                      scPrep:v.prep, scSkills:v.skills, scResults:v.results, dataJSON:JSON.stringify(r.data)}, 'điểm '+c.course+' '+labTag(c.course,c.lab));
+  showToast('Đã lưu điểm '+gsNum(sc)+'.','success');
+  if(goNext) gsQueueGo(1); else goAdmin('submissions');
 }
 
 /* =====================================================================
@@ -354,7 +342,7 @@ function renderDeductTab(){
   h+='<div class="gs-dgrid">';
   sortedGroups(c.id).forEach(function(g){
     var lab=gsLabOfSession(c.id,g.id,S.dedNo);
-    h+='<div class="gs-dcard"><div class="gs-dcard-h"><div><b>'+esc(g.name)+'</b><span>'+(lab==null?'Chưa xếp bài':'Bài '+lab+' · '+esc(gsLabName(c.course,lab)))+'</span></div>'
+    h+='<div class="gs-dcard"><div class="gs-dcard-h"><div><b>'+esc(g.name)+'</b><span>'+(lab==null?'Chưa xếp bài':labTag(c.course,lab)+' · '+esc(gsLabName(c.course,lab)))+'</span></div>'
       +(lab==null?'':'<button class="gs-dgrp" onclick="openDeductModal(null,'+lab+','+S.dedNo+',\''+esc(g.id)+'\')">Trừ cả nhóm</button>')+'</div>';
     membersOf(g.id).sort(function(a,b){return String(a.name).localeCompare(String(b.name),'vi');}).forEach(function(m){
       var ds=lab==null?[]:deductionsOf(m.id,c.course,lab);
@@ -379,9 +367,9 @@ function openDeductModal(uid, lab, no, gid){
   var course=g.course, ms=membersOf(g.id).sort(function(a,b){return String(a.name).localeCompare(String(b.name),'vi');});
   S.dedDraft={uids:u?[u.id]:ms.map(function(m){return m.id;}), group:!u, lab:lab, no:no, pick:null, count:1};
   var b='';
-  if(u) b+='<div class="gs-mhead"><i>'+gsInitials(u.name)+'</i><div><b>'+esc(u.name)+'</b><span>'+esc(g.name)+' · Bài '+lab+' – '+esc(gsLabName(course,lab))+'</span></div></div>';
+  if(u) b+='<div class="gs-mhead"><i>'+gsInitials(u.name)+'</i><div><b>'+esc(u.name)+'</b><span>'+esc(g.name)+' · '+labTag(course,lab)+' – '+esc(gsLabName(course,lab))+'</span></div></div>';
   else{
-    b+='<div class="gs-mhead"><i>'+esc(String(g.name).replace(/\D/g,'')||'N')+'</i><div><b>Trừ điểm cả '+esc(g.name)+'</b><span>Bài '+lab+' – '+esc(gsLabName(course,lab))+'</span></div></div>';
+    b+='<div class="gs-mhead"><i>'+esc(String(g.name).replace(/\D/g,'')||'N')+'</i><div><b>Trừ điểm cả '+esc(g.name)+'</b><span>'+labTag(course,lab)+' – '+esc(gsLabName(course,lab))+'</span></div></div>';
     b+='<div class="gs-mems">'+ms.map(function(m){ return '<label><input type="checkbox" checked value="'+esc(m.id)+'" onchange="gsDedMembers()"> '+esc(m.name)+'</label>'; }).join('')+'</div>';
   }
   b+='<div class="gs-mnote"><span>Mỗi lần −'+DED_PTS+' điểm cột Thí nghiệm &amp; xử lý số liệu</span><div class="gs-step"><span>Số lần vi phạm</span><button type="button" onclick="gsDedCount(-1)">−</button><b id="gsCnt">1</b><button type="button" onclick="gsDedCount(1)">+</button></div></div>';
@@ -419,24 +407,17 @@ function gsSaveDeduction(){
     if(!reason){ alert('Nhập lý do trừ điểm.'); return; }
     var r=document.querySelector('input[name="gsClo"]:checked'); clo=r?r.value:'CLO6';
   }else{ reason=DED_REASONS[d.pick].t; clo=DED_REASONS[d.pick].clo; }
-  var btn=document.getElementById('gsDedOk'); btn.disabled=true; btn.textContent='Đang lưu…';
-  gasPost('addDeduction',{studentIds:JSON.stringify(d.uids), studentId:d.uids[0], count:d.count, lab:d.lab, no:d.no, reason:reason, clo:clo}).then(function(res){
-    if(!res||!res.ok){ btn.disabled=false; gsDedLabel(); showToast(res&&res.error==='forbidden'?'Bạn không phụ trách lớp này.':'Không lưu được — thử lại.','error'); return; }
-    var items=res.items||(res.item?[res.item]:[]);
-    DB.deductions=(DB.deductions||[]).concat(items);
-    closeModal(); showToast('Đã trừ điểm '+items.length+' lần: '+reason,'success');
-    gsRefreshAfterDed();
-  }).catch(function(){ btn.disabled=false; gsDedLabel(); showToast('Không kết nối được máy chủ.','error'); });
+  obPush('addDeduction',{studentIds:JSON.stringify(d.uids), studentId:d.uids[0], count:d.count, lab:d.lab, no:d.no, reason:reason, clo:clo}, 'điểm trừ');
+  closeModal(); showToast('Đã trừ điểm '+(d.uids.length*Math.max(1,Number(d.count)||1))+' lần: '+reason,'success');
+  gsRefreshAfterDed();
 }
 function gsDelDeduction(id){
   var d=(DB.deductions||[]).find(function(x){return x.id===id;}); if(!d) return;
   var u=userById(d.studentId);
-  if(!confirm('Bỏ lần trừ điểm này?\n'+(u?u.name+' · ':'')+'Bài '+d.lab+' · '+d.reason)) return;
-  gasPost('delDeduction',{id:id}).then(function(res){
-    if(!res||!res.ok){ showToast('Không xoá được — thử lại.','error'); return; }
-    DB.deductions=DB.deductions.filter(function(x){return x.id!==id;});
-    showToast('Đã bỏ lần trừ điểm.','success'); gsRefreshAfterDed();
-  });
+  if(!confirm('Bỏ lần trừ điểm này?\n'+(u?u.name+' · ':'')+labTag(d.course,d.lab)+' · '+d.reason)) return;
+  if(String(id).indexOf('tmp-')===0){ showToast('Lần trừ điểm này đang được đồng bộ — thử lại sau vài giây.','error'); return; }
+  obPush('delDeduction',{id:id}, 'bỏ điểm trừ');
+  showToast('Đã bỏ lần trừ điểm.','success'); gsRefreshAfterDed();
 }
 function gsRefreshAfterDed(){
   if(S.gradeCtx && document.getElementById('gsMembers')) gsRecalc();
@@ -479,7 +460,7 @@ function renderGradebook(){
 
   h+='<div class="panel gs-table"><div class="panel-body flush"><div class="tscroll"><table class="list gs-gb">';
   h+='<thead><tr><th>Sinh viên</th><th style="width:84px;">Nhóm</th>';
-  labs.forEach(function(l){ h+='<th class="c" style="width:62px;" title="'+esc(gsLabName(c.course,l.no))+'">Bài '+l.no+'</th>'; });
+  labs.forEach(function(l){ h+='<th class="c" style="width:62px;" title="'+esc(gsLabName(c.course,l.no))+'">'+labTag(c.course,l.no)+'</th>'; });
   h+='<th class="c" style="width:84px;">Chuyên cần<i>TB</i></th><th class="c" style="width:74px;">Điểm trừ</th><th class="c" style="width:92px;">Điểm báo cáo</th><th style="width:86px;"></th></tr></thead><tbody>';
   if(!rows.length) h+='<tr><td colspan="'+(labs.length+6)+'"><div class="gs-empty">Lớp chưa có sinh viên trong nhóm.</div></td></tr>';
   var prevG=null;
@@ -504,7 +485,7 @@ function exportGradesExcel(){
   cls.forEach(function(c){
     if(!c) return;
     var labs=labsForCourse(c.course), head=['MSSV','Họ tên','Nhóm'];
-    labs.forEach(function(l){ head.push('Bài '+l.no+' – Nhóm','Bài '+l.no+' – Chuyên cần','Bài '+l.no+' – Điểm trừ','Bài '+l.no+' – Điểm bài'); });
+    labs.forEach(function(l){ var bt=labTag(c.course,l.no); head.push(bt+' – Nhóm',bt+' – Chuyên cần',bt+' – Điểm trừ',bt+' – Điểm bài'); });
     head.push('Chuyên cần TB','Tổng điểm trừ','Điểm báo cáo','Mức');
     cloList().forEach(function(k){ head.push(k); });
     var aoa=[head];
@@ -535,7 +516,7 @@ function myGradesBody(g){
   h+='<div class="gs-hero-num"><b>'+gsNum(sc)+'</b><em>/100</em></div>';
   h+='<div class="gs-hero-sub">'+(bandOf(sc)?'<span class="gs-pill '+gsBandCls(sc)+'">'+bandOf(sc).label+'</span>':'')+'Trung bình '+res.labsTotal+' bài · đã chấm '+res.labsGraded+'/'+res.labsTotal+'</div>';
   h+='<div class="gs-hero-bar">';
-  res.labs.forEach(function(L){ h+='<i class="'+(L.graded?gsBandCls(L.score):'na')+'" title="Bài '+L.lab+': '+(L.graded?gsNum(L.score):'chưa chấm')+'"></i>'; });
+  res.labs.forEach(function(L){ h+='<i class="'+(L.graded?gsBandCls(L.score):'na')+'" title="'+labTag(g.course,L.lab)+': '+(L.graded?gsNum(L.score):'chưa chấm')+'"></i>'; });
   h+='</div></div><div class="gs-hero-side">';
   h+='<div><span>Chuyên cần</span><b>'+gsNum(res.ccAvg)+'</b><em>trung bình các bài</em></div>';
   h+='<div><span>Điểm trừ</span><b class="'+(res.nDed?'gs-neg':'')+'">'+(res.nDed?'−'+gsNum(res.dedPts):'0')+'</b><em>'+(res.nDed?res.nDed+' lần':'không có')+'</em></div>';
@@ -543,7 +524,7 @@ function myGradesBody(g){
 
   h+='<div class="gs-labs">';
   res.labs.forEach(function(L){
-    h+='<article class="gs-lab'+(L.graded?'':' pending')+'"><div class="gs-lab-h"><span class="gs-labno">'+L.lab+'</span><b>'+esc(gsLabName(g.course,L.lab))+'</b>';
+    h+='<article class="gs-lab'+(L.graded?'':' pending')+'"><div class="gs-lab-h"><span class="gs-labno">'+labCode(g.course,L.lab)+'</span><b>'+esc(gsLabName(g.course,L.lab))+'</b>';
     h+='<div class="gs-lab-score">'+(L.graded?'<b class="gs-score '+gsBandCls(L.score)+'">'+gsNum(L.score)+'</b><em>/100</em>':'<em>Chưa chấm</em>')+'</div></div>';
     h+='<div class="gs-lab-parts">';
     h+='<div><span>Báo cáo nhóm</span><b>'+gsNum(L.group)+'</b></div>';
